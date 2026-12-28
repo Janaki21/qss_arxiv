@@ -8,13 +8,13 @@ from specparam import SpectralModel
 FS = 250
 
 
-def compute_psd(signal):
+def compute_psd(signal, fs=FS):
 
     freqs, psd = welch(
 
         signal,
-        fs=FS,
-        nperseg=FS * 4
+        fs=fs,
+        nperseg=fs * 4
 
     )
 
@@ -85,15 +85,16 @@ def sliding_beta(
 
     signal,
     window_sec=10,
-    step_sec=5
+    step_sec=5,
+    fs=FS
 
 ):
 
     betas = []
 
-    win = FS * window_sec
+    win = fs * window_sec
 
-    step = FS * step_sec
+    step = fs * step_sec
 
     for start in range(
 
@@ -107,7 +108,7 @@ def sliding_beta(
             start:start + win
         ]
 
-        freqs, psd = compute_psd(segment)
+        freqs, psd = compute_psd(segment, fs)
 
         beta, _, _ = estimate_beta(
             freqs,

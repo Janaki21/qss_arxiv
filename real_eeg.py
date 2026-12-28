@@ -103,13 +103,17 @@ def load_task_data():
     return raw
 
 
-def extract_signal(raw):
+def extract_signal(raw, channel="Cz"):
 
-    data = raw.get_data()
+    # One channel, not the mean of all channels: after average referencing
+    # the mean across channels is zero by definition.
+    names = {
 
-    signal = np.mean(
-        data,
-        axis=0
-    )
+        name.strip(".").lower(): name
+        for name in raw.ch_names
 
-    return signal
+    }
+
+    return raw.get_data(
+        picks=[names[channel.lower()]]
+    )[0]

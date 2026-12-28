@@ -41,7 +41,7 @@ def analyze_real_states():
             psd
         )
 
-        beta_series = sliding_beta(signal)
+        beta_series = sliding_beta(signal, fs=fs)
 
         qss = compute_qss(beta_series)
 

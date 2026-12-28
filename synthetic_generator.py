@@ -20,12 +20,18 @@ def generate_colored_noise(beta, samples, fs):
 
     spectrum = scaling * random_phases
 
+    # Drop drift below 1 Hz. Otherwise it dominates the variance, and after
+    # normalisation the added white noise swamps the 2-40 Hz fitting range.
+    spectrum[freqs < 1] = 0
+
     signal = np.fft.irfft(
         spectrum,
         n=samples
     )
 
-    signal = signal / np.std(signal)
+    # Aperiodic background at 10 uV, so the oscillation and noise amplitudes
+    # below keep the proportions seen in scalp EEG.
+    signal = 10 * signal / np.std(signal)
 
     return signal
 
