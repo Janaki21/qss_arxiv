@@ -97,3 +97,23 @@ def calibrated(x, fs, rng, n_surr=100, keep=None, win_s=WIN_S, method="line"):
                 raw_qss=raw_qss(b), null_qss=np.mean([raw_qss(n) for n in nulls]),
                 excess=np.log2(sd / sd0.mean()), p_unsteady=(1 + (sd0 >= sd).sum()) / (1 + n_surr),
                 lag1=lag1(b, keep), lag1_excess=lag1(b, keep) - np.mean([lag1(n, keep) for n in nulls]))
+
+
+def peaks(x, fs, keep, rng, n_sim=100, win_s=WIN_S):
+    """PROPOSED structured noise: tallest spectral peak above the line, beyond peak-free signals."""
+    n = int(win_s * fs)
+
+    def tallest(w):
+        f, p = welch(w, fs, nperseg=int(2 * fs), axis=-1)
+        lp = np.log10(p.mean(axis=0)[1:]); f = f[1:]
+        m = (f >= FIT[0]) & (f <= FIT[1]) & ~((f >= PEAKS[0]) & (f <= PEAKS[1]))
+        slope, icpt = np.polyfit(np.log10(f[m]), lp[m], 1)
+        r = lp - (slope * np.log10(f) + icpt); r[(f < 3) | (f > 30)] = -np.inf
+        return r.max(), f[r.argmax()], -slope
+    w = x[:len(keep) * n].reshape(-1, n)[keep]
+    height, freq, beta = tallest(w)
+    N = w.size; g = np.fft.rfftfreq(N, 1 / fs); a = np.zeros_like(g); a[g >= .5] = g[g >= .5] ** (-beta / 2)
+    null = np.array([tallest(np.fft.irfft(a * (rng.standard_normal(len(g)) + 1j * rng.standard_normal(len(g))), N)
+                             .reshape(-1, n))[0] for _ in range(n_sim)])
+    return dict(peak_height=height, peak_freq=freq, peak_excess=height - null.mean(),
+                p_peak=(1 + (null >= height).sum()) / (1 + n_sim))

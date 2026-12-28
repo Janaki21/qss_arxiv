@@ -1,15 +1,14 @@
-"""Step 2: real sleep EEG. Is any stage steadier than its spectrum alone predicts?"""
+"""Step 4: sleep EEG, all versions. One csv per recording in cache/, then results/sleep/segments.csv."""
 import argparse
 from pathlib import Path
 import numpy as np
 import pandas as pd
 from joblib import Parallel, delayed
-from scipy.stats import friedmanchisquare
-from data import EPOCH_S, FS, NAMES, find_pairs, load_recording
-from qss import calibrated
+from data import FS, NAMES, find_pairs, load_recording
+from measure import measure
 
-SEG_EPOCHS = 10                  # 5-minute segments, so every estimate has 30 windows
-MIN_SUBJECTS = 10
+SEG_EPOCHS = 10                  # 5-minute segments
+PILOT = {"00", "01", "02"}       # seen before the protocol was fixed
 
 
 def segments(y, idx):
@@ -22,34 +21,38 @@ def segments(y, idx):
             start = i
 
 
+def recording(psg, hyp, cache):
+    out = Path(cache) / (psg.name[:6] + ".csv")
+    if out.exists():
+        return None
+    try:
+        X, y, idx, subject, night, H = load_recording(psg, hyp, "Fpz-Cz", with_hf=True)
+        X2, _, idx2, _, _, H2 = load_recording(psg, hyp, "Pz-Oz", with_hf=True)
+    except Exception as e:
+        return f"{psg.name}: {type(e).__name__}: {e}"
+    pos2 = {v: k for k, v in enumerate(idx2)}
+    rows = []
+    for i, j in segments(y, idx):
+        k = [pos2.get(v) for v in idx[i:j]]
+        ok2 = None not in k
+        for r in measure([X[i:j].ravel(), X2[k].ravel() if ok2 else None],
+                         [H[i:j].ravel(), H2[k].ravel() if ok2 else None], FS, [int(subject), int(night), int(i)]):
+            rows.append(dict(subject=subject, night=night, state=NAMES[y[i]], start_epoch=int(idx[i])) | r)
+    pd.DataFrame(rows).to_csv(out, index=False)
+    print(psg.name, len(rows) // 6, "segments", flush=True)
+
+
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--data", required=True); p.add_argument("--out", default="results")
-    p.add_argument("--surrogates", type=int, default=100); p.add_argument("--jobs", type=int, default=-1)
-    a = p.parse_args(); Path(a.out).mkdir(parents=True, exist_ok=True); rows = []
-    for psg, hyp in find_pairs(a.data):
-        X, y, idx, subject, night = load_recording(psg, hyp)
-        segs = list(segments(y, idx))
-        res = Parallel(n_jobs=a.jobs)(delayed(calibrated)(
-            X[i:j].ravel(), FS, np.random.default_rng([int(subject), int(night), int(i)]), a.surrogates) for i, j in segs)
-        rows += [dict(subject=subject, night=night, stage=NAMES[y[i]], start_epoch=int(idx[i])) | r
-                 for (i, _), r in zip(segs, res)]
-        print(psg.name, len(segs), "segments", flush=True)
-    d = pd.DataFrame(rows); d.to_csv(f"{a.out}/sleep_segments.csv", index=False)
-    cols = ["exponent", "raw_qss", "null_qss", "excess", "lag1_excess"]
-    per = d.groupby(["subject", "stage"])[cols].mean().reset_index()
-    per.to_csv(f"{a.out}/sleep_per_subject.csv", index=False)
-    n = d.subject.nunique()
-    t = per.groupby("stage")[cols].mean().round(3)
-    t["segments"] = d.groupby("stage").size()
-    t["share_unsteady"] = d.groupby("stage").p_unsteady.apply(lambda v: (v < .05).mean()).round(2)
-    t.to_csv(f"{a.out}/sleep_summary.csv"); print(t.to_string())
-    print("correlation of raw QSS with exponent, across segments:", round(d.raw_qss.corr(d.exponent), 2))
-    if n < MIN_SUBJECTS:
-        print(f"PILOT ONLY: {n} subjects, so no significance tests are reported."); return
-    for c in ("raw_qss", "excess"):
-        w = per[per.stage.isin(["W", "N2", "N3", "REM"])].pivot(index="subject", columns="stage", values=c).dropna()
-        print(c, "Friedman test, complete subjects =", len(w), friedmanchisquare(*w.T.to_numpy()))
+    p.add_argument("--data", default="data/sleep-edf"); p.add_argument("--cache", default="cache/sleep")
+    p.add_argument("--out", default="results/sleep"); p.add_argument("--jobs", type=int, default=7)
+    a = p.parse_args(); Path(a.cache).mkdir(parents=True, exist_ok=True); Path(a.out).mkdir(parents=True, exist_ok=True)
+    pairs = [(q, h) for q, h in find_pairs(a.data) if q.name[3:5] not in PILOT]
+    bad = [e for e in Parallel(n_jobs=a.jobs)(delayed(recording)(q, h, a.cache) for q, h in pairs) if e]
+    d = pd.concat([pd.read_csv(f, dtype=dict(subject=str, night=str)) for f in sorted(Path(a.cache).glob("*.csv"))])
+    d.to_csv(f"{a.out}/segments.csv.gz", index=False)
+    Path(f"{a.out}/unreadable.txt").write_text("\n".join(bad) or "none\n")
+    print(len(pairs), "recordings,", d.subject.nunique(), "people; unreadable:", bad or "none")
 
 
 if __name__ == "__main__":

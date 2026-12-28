@@ -74,4 +74,13 @@ channel (Pz-Oz for sleep, Pz for meditation); no artifact rejection.
 These labels are about stability of the EEG exponent, not about consciousness itself.
 
 ## Amendments
-None yet.
+1. **Before any EEG was analysed.** Sleep-EDF is fetched from PhysioNet's own AWS mirror (`data.py --mirror`), because the
+   main server ran at about 0.2 MB/s. Every file is checked against the SHA-1 list shipped with MNE.
+2. **Before any EEG was analysed.** The ds003969 files identify only one mastoid channel (a note on sub-031 names EXG6), so
+   the fallback applies: average scalp reference. The participant notes report noisy electrodes, which would leak into
+   every channel through the average. So, per file, a scalp channel is left out of the reference if its log10 sd is more
+   than 5 robust sd (1.4826 x MAD) from the median channel. If Cz (or Pz for the second-channel test) is itself left out,
+   that file is not used for that channel and is listed.
+3. **Before any EEG was analysed.** `participants.tsv` has a group "tm" that `participants.json` does not describe. It is not
+   the control group and its members report years of practice, so by the rule above they count as meditators.
+   Controls did breath counting in both meditation tasks (dataset README).
