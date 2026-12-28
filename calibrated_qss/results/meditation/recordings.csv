@@ -1,0 +1,5 @@
+subject,group,task,file_fs,json_fs,duration_s,json_duration,n_scalp,left_out,status
+sub-001,htr,med1breath,1024.0,1024,606.0,606,64,Fp1,ok
+sub-001,htr,med2,1024.0,1024,604.0,604,64,Fp1,ok
+sub-001,htr,think1,1024.0,1024,606.0,606,64,Fp1 PO4,ok
+sub-001,htr,think2,1024.0,1024,607.0,607,64,Fp1 PO4,ok
