@@ -1,0 +1,7 @@
+kind,excess,unsteady
+steady,-0.016176290418194555,0.043333333333333335
+"loudness changes, same slope",-0.022588257665320063,0.03333333333333333
+10 Hz rhythm comes and goes (left out of fit),-0.016522244587292716,0.04
+steady 5 Hz rhythm (inside fit),-0.023601758650420492,0.05
+5 Hz rhythm comes and goes (inside fit),0.34158852332004797,0.64
+heavy-tailed but steady,-0.01315987133748408,0.04666666666666667

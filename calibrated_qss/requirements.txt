@@ -4,3 +4,5 @@ pandas
 scipy
 joblib
 pytest
+specparam==2.0.0rc7
+matplotlib
