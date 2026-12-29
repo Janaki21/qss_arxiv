@@ -1,0 +1,2 @@
+comparison,segment_pairs,mean_exponent_gap,n,median_difference,ci_low,ci_high,share_below_zero,rank_biserial,wilcoxon_W,p
+"N3 - N2, exponent matched within 0.15",216,0.05693159344438636,41,-0.3584790921628685,-0.4064406989376271,-0.27309740950573685,0.926829268292683,-0.9721254355400697,12.0,6.366462912410498e-11
