@@ -1,5 +1,5 @@
 """Step 5: OpenNeuro ds003969. One person at a time: download, analyse, save, delete that person's raw files."""
-import argparse, io, json, re, shutil, time, urllib.request
+import argparse, http.client, io, json, re, shutil, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import mne
@@ -11,6 +11,7 @@ from measure import measure
 URL = "https://s3.amazonaws.com/openneuro.org/"
 TASKS = ["med1breath", "med2", "think1", "think2"]
 FS, SEG_S = 256, 300
+PIECE = 2_000_000
 CHANNELS = ("Cz", "Pz")
 
 
@@ -24,16 +25,35 @@ def fetch(url, tries=6):
             time.sleep(5 * (k + 1))
 
 
-def fetch_file(key, size, folder):
+def fetch_file(key, size, folder, pool):
+    """Download in 2 MB pieces with a timeout and retries; finished pieces survive an interruption."""
     out = folder / Path(key).name
-    for k in range(6):
-        try:
-            urllib.request.urlretrieve(URL + key, out)
-            if out.stat().st_size == size:
-                return out
-        except OSError:
-            time.sleep(5 * (k + 1))
-    raise OSError(f"could not download {key} in full")
+    if out.exists() and out.stat().st_size == size:
+        return out
+    parts = folder / (out.name + ".parts"); parts.mkdir(exist_ok=True)
+
+    def piece(k):
+        a, b = k * PIECE, min(size, (k + 1) * PIECE) - 1; part = parts / f"{k:05d}"
+        if part.exists() and part.stat().st_size == b - a + 1:
+            return part
+        for t in range(40):
+            try:
+                req = urllib.request.Request(URL + key, headers={"Range": f"bytes={a}-{b}"})
+                with urllib.request.urlopen(req, timeout=30) as r:
+                    data = r.read()
+                if len(data) == b - a + 1:
+                    tmp = part.with_suffix(".tmp"); tmp.write_bytes(data); tmp.rename(part)
+                    return part
+            except (OSError, http.client.HTTPException):
+                time.sleep(min(30, 2 + 2 * t))
+        raise OSError(f"could not download {key} in full")
+    done = list(pool.map(piece, range(-(-size // PIECE))))
+    with open(out, "wb") as f:
+        for part in done:
+            f.write(part.read_bytes()); part.unlink()
+    parts.rmdir()
+    assert out.stat().st_size == size
+    return out
 
 
 def load(bdf, tsv, meta):
@@ -60,8 +80,8 @@ def person(sub, group, files, tmp, cache):
     raw_dir = Path(tmp) / sub; raw_dir.mkdir(parents=True, exist_ok=True)
     rows, logs, jobs = [], [], []
     try:
-        with ThreadPoolExecutor(4) as pool:
-            got = {t: pool.submit(fetch_file, *files[t], raw_dir) for t in TASKS if t in files}
+        with ThreadPoolExecutor(32) as pool, ThreadPoolExecutor(4) as outer:
+            got = {t: outer.submit(fetch_file, *files[t], raw_dir, pool) for t in TASKS if t in files}
         for ti, t in enumerate(TASKS):
             log = dict(subject=sub, group=group, task=t)
             try:
@@ -81,7 +101,7 @@ def person(sub, group, files, tmp, cache):
             rows += [dict(subject=sub, group=group, state=t, segment=k) | r for r in res]
         pd.DataFrame(rows).to_csv(Path(cache) / f"{sub}.csv", index=False)
         pd.DataFrame(logs).to_csv(Path(cache) / f"{sub}_log.csv", index=False)
-    finally:
+    finally:                                            # also on failure, so disk never fills
         shutil.rmtree(raw_dir, ignore_errors=True)      # only this person's raw files
 
 
